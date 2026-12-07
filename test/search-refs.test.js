@@ -99,6 +99,15 @@ test("带括号或空格的 URL 用 <> 包裹，链接不会被写坏", () => {
   assert.match(text, /\[带括号\]\(<https:\/\/example\.com\/a\(1\)\.html>\)/);
 });
 
+test("网页端引用角标还原成编号，且只作用于助手正文", () => {
+  const text = assistantText([{ title: "来源", url: "https://example.com/c" }], "结论[citation:3]与[reference:4]。");
+  assert.match(text, /结论\[3\]与\[4\]。/);
+  assert.doesNotMatch(text, /\[(?:citation|reference):[0-9]+\]/i);
+
+  const user = toTranscript([{ role: "user", text: "用户原文[citation:1]" }])[0].text;
+  assert.equal(user, "用户原文[citation:1]");
+});
+
 test("参考段放在答案之后，用分隔线和列表承载", () => {
   const text = assistantText([{ title: "来源", url: "https://example.com/one" }], "## 答案\n\n正文。");
   assert.ok(text.startsWith("## 答案\n\n正文。\n\n---\n\n**联网搜索参考（1 条）**"), text);
