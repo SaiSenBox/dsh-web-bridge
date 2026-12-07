@@ -160,9 +160,9 @@ test("toTranscript 默认带上思维链，并把联网搜索参考写进助手�
   assert.equal(transcript.length, 2);
   assert.equal(transcript[1].thinking, "先搜索再总结");
   assert.match(transcript[1].text, /今天有一条新闻/);
-  assert.match(transcript[1].text, /\[联网搜索参考\]/);
-  assert.match(transcript[1].text, /1\. 新闻标题 — https:\/\/example\.com\/news/);
-  assert.match(transcript[1].text, /2\. 第二条 — https:\/\/example\.com\/two/);
+  assert.match(transcript[1].text, /\*\*联网搜索参考（2 条）\*\*/);
+  assert.match(transcript[1].text, /1\. \[新闻标题\]\(https:\/\/example\.com\/news\)/);
+  assert.match(transcript[1].text, /2\. \[第二条\]\(https:\/\/example\.com\/two\)/);
   assert.match(transcript[1].text, /新闻摘要/);
 });
 
@@ -179,7 +179,7 @@ test("toTranscript includeThinking:false 去掉思考但仍保留搜索参考", 
     { includeThinking: false }
   );
   assert.equal(transcript[0].thinking, undefined);
-  assert.match(transcript[0].text, /\[联网搜索参考\]/);
+  assert.match(transcript[0].text, /联网搜索参考/);
 });
 
 test("buildSeed 把思维链写成 assistant 的 reasoning 内容块", () => {
