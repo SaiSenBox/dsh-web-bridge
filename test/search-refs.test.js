@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { toTranscript } from "../lib/index.js";
+import { DeepSeekWebApi } from "../lib/deepseek-api.js";
 
 function assistantText(searchResults, text = "答案。") {
   return toTranscript([{ role: "assistant", text, searchResults }])[0].text;
@@ -44,7 +45,7 @@ test("snippet 以 # 开头时不会把摘要变成标题", () => {
   assert.doesNotMatch(referenceItems(text)[0], /\n/);
 });
 
-test("snippet 行首的引用、列表标记同样被清掉", () => {
+test("引用块前缀清理后，原列表内容仍留在同一行", () => {
   const text = assistantText([
     { title: "引用", url: "https://example.com/q", snippet: "> 引用块开头\n\n1. 有序列表项\n\n- 无序列表项" }
   ]);
@@ -64,8 +65,8 @@ test("snippet 与标题里的 HTML 和实体不会漏进正文", () => {
   ]);
   assert.doesNotMatch(text, /<\/?(?:td|h1|sub)\b/);
   assert.doesNotMatch(text, /&nbsp;/);
-  // 尖括号占位符不是 HTML 标签，应当保留原文。
-  assert.match(text, /C:\\Users\\<user>\\\.dsh/);
+  // Markdown 转义反斜杠，渲染后仍是原来的路径和占位符。
+  assert.ok(text.includes("C:\\\\Users\\\\<user>\\\\.dsh"));
   assert.match(text, /1\. \[数据目录 官方\]\(https:\/\/example\.com\/html\)/);
 });
 
@@ -92,20 +93,93 @@ test("重复来源只列一次，编号连续", () => {
   assert.match(items[1], /^2\. \[丙\]/);
 });
 
-test("带括号或空格的 URL 用 <> 包裹，链接不会被写坏", () => {
+test("带括号的 URL 用 <> 包裹，空格编码后链接不会被写坏", () => {
   const text = assistantText([
-    { title: "带括号", url: "https://example.com/a(1).html" }
+    { title: "带括号", url: "https://example.com/a(1).html" },
+    { title: "带空格", url: "https://example.com/a b" }
   ]);
   assert.match(text, /\[带括号\]\(<https:\/\/example\.com\/a\(1\)\.html>\)/);
+  assert.ok(text.includes("[带空格](https://example.com/a%20b)"));
 });
 
-test("网页端引用角标还原成编号，且只作用于助手正文", () => {
-  const text = assistantText([{ title: "来源", url: "https://example.com/c" }], "结论[citation:3]与[reference:4]。");
-  assert.match(text, /结论\[3\]与\[4\]。/);
-  assert.doesNotMatch(text, /\[(?:citation|reference):[0-9]+\]/i);
+test("cleaning preserves measurements, signed values, decimal numbers and comparisons", () => {
+  for (const snippet of ["-5°C", "+5°C", "3.14 是近似值", "1.5 倍速", "> 80% 的用户", ">= 10", "#42", "1) 条目"]) {
+    const [item] = referenceItems(assistantText([{ title: "来源", snippet }]));
+    assert.ok(item.endsWith(" — " + snippet), item);
+  }
+});
 
-  const user = toTranscript([{ role: "user", text: "用户原文[citation:1]" }])[0].text;
-  assert.equal(user, "用户原文[citation:1]");
+test("decode escaped tags before cleanup without dropping numeric text or splitting emoji", () => {
+  const text = assistantText([{
+    title: "&lt;h1&gt;标题&lt;/h1&gt;",
+    snippet: "&amp;lt;td&amp;gt;温度&#58; &#45;5&#176;C&#x3c;/td&#x3e; &amp; &#x1f600;"
+  }, { title: "表情", snippet: "长".repeat(119) + "🌊长" }]);
+  assert.match(text, /来源：标题 — 温度: -5°C & 😀/);
+  assert.doesNotMatch(text, /<td>|&lt;|&#/);
+  assert.ok(text.endsWith("🌊…"));
+});
+
+test("external text cannot add a heading, link or image to the reference list", () => {
+  const text = assistantText([
+    { title: "# 标题", snippet: "![图片](https://example.com/image)" },
+    { title: "非网页", url: "file:///private/foo" },
+    { title: "断行", url: "https://example.com/\n# bad" }
+  ]);
+  const items = referenceItems(text);
+  assert.equal(items.length, 3);
+  assert.ok(items[0].startsWith("1. 来源：# 标题"));
+  assert.ok(items[0].includes("!\\[图片\\]"));
+  assert.doesNotMatch(text, /file:|# bad/);
+});
+
+test("网页搜索和打开网页去重后，各角标仍对应同一个来源", async () => {
+  const a = { url: "https://example.com/a", title: "甲", cite_index: 0 };
+  const b = { url: "https://example.com/b", title: "乙", reference: { id: 23 } };
+  const fragments = [
+    { type: "TOOL_SEARCH", results: [a, { ...a, cite_index: 3 }, b] },
+    { type: "TOOL_OPEN", reference: { id: "6" }, result: b },
+    { type: "RESPONSE", content: "甲[citation:0][citation:3]，乙[citation:23][reference:6]。" }
+  ];
+  const api = new DeepSeekWebApi({
+    token: "offline",
+    fetchImpl: async () => Response.json({ code: 0, data: { biz_code: 0, biz_data: {
+      chat_messages: [{ message_id: 1, role: "ASSISTANT", fragments }]
+    } } })
+  });
+  const history = await api.getHistory("example");
+  const [{ text }] = toTranscript(history.messages);
+  assert.ok(text.startsWith("甲[1][1]，乙[2][2]。"), text);
+  assert.equal(referenceItems(text).length, 2);
+  assert.equal(history.messages[0].text, fragments.at(-1).content);
+});
+
+test("only known, unambiguous references in assistant prose are rewritten", () => {
+  const refs = [
+    { title: "甲", url: "https://example.com/a", referenceIds: [1, 7] },
+    { title: "重复", url: "https://example.com/a", referenceIds: [2] },
+    { title: "乙", url: "https://example.com/b", referenceIds: [3, 7] }
+  ];
+  const text = assistantText(refs, "甲[citation:2]乙[reference:3]冲突[citation:7]未知[reference:9]");
+  assert.ok(text.startsWith("甲[1]乙[2]冲突[citation:7]未知[reference:9]"));
+  assert.equal(referenceItems(text).length, 2);
+  assert.ok(assistantText([{ title: "无编号" }], "[citation:1]").startsWith("[citation:1]"));
+  assert.equal(assistantText([], "[reference:1]"), "[reference:1]");
+  const [user] = toTranscript([{ role: "user", text: "原文[citation:2]", searchResults: refs }]);
+  assert.equal(user.text, "原文[citation:2]");
+});
+
+test("preserve inline, fenced and indented code, Markdown links and escaped markers", () => {
+  const refs = [{ title: "来源", referenceIds: [6] }];
+  assert.ok(assistantText(refs, "    [reference:6]").startsWith("[reference:6]"));
+  const body = [
+    "正文[reference:6]和 `const tag = '[reference:6]'`，接着[citation:6]",
+    "``在多行 ` 里", "[reference:6]``",
+    "```js", "const tag = '[reference:6]';", "```",
+    "~~~", "[reference:6]", "~~~",
+    "    [reference:6]", "\\[reference:6]", "[citation:6](https://example.com)", "结论[citation:6]"
+  ].join("\n");
+  const expected = body.replace("正文[reference:6]", "正文[1]").replace("接着[citation:6]", "接着[1]").replace("结论[citation:6]", "结论[1]");
+  assert.ok(assistantText(refs, body).startsWith(expected + "\n\n---"));
 });
 
 test("参考段放在答案之后，用分隔线和列表承载", () => {
