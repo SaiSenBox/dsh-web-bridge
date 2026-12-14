@@ -201,6 +201,28 @@ test('HTTP imports preserve literal prompt braces and the original session title
   assert.equal(title.data.title, 'Original web title');
 });
 
+test('web and transcript imports persist identical source numbering and signed values', async (t) => {
+  const messages = [
+    { role: 'user', text: '温度是多少？' },
+    { role: 'assistant', text: '结果[reference:6]。', searchResults: [
+      { title: '资料', url: 'https://example.com/doc', snippet: '&lt;td&gt;-5°C&lt;/td&gt;', referenceIds: [6] }
+    ] }
+  ];
+  t.mock.method(DeepSeekWebApi.prototype, 'getHistory', async () => ({ messages }));
+  const app = await host(t);
+  for (const [route, body] of [
+    ['/deepseek-web/import', { sessionId: 'web' }],
+    ['/deepseek-web/import-text', { transcript: messages }]
+  ]) {
+    const result = await app.post(route, body);
+    assert.equal(result.status, 200);
+    const answer = app.creates.at(-1).seed.find(event => event.type === 'assistant/message');
+    assert.equal(answer.data.message.content.at(-1).text,
+      '结果[1]。\n\n---\n\n**联网搜索参考（1 条）**\n\n1. [资料](https://example.com/doc) — -5°C');
+  }
+  assert.equal(app.creates.length, 2);
+});
+
 test('continuations re-read the latest web parent after an external turn', async (t) => {
   let reads = 0;
   const parents = [];
