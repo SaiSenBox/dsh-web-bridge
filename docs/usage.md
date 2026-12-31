@@ -6,7 +6,14 @@
 
 网页聊天：提示词、附件、重答和会话管理操作作用于 DeepSeek 网页账号。工作区导入：读取网页历史及附件，创建独立的本地 DSH 会话，后续使用 DSH 默认模型。
 
-Context injection into an existing local session is text-only (maximum 200,000 characters). Importing a workspace/new session migrates supported attachments and preserves reasoning and source references. The web chat retains parallel answer branches; import and Markdown use the web session's selected mainline rather than flattening sibling answers into one conversation.
+向已有本地会话加入上下文只传文字（最多 200,000 字符）。要迁移附件，请导入为新的工作区会话。
+
+## 分支、导入与导出
+
+- 在提问旁点编辑，或在回答旁点重新回答，再用左右箭头切换版本。后续发言沿当前分支继续。只有网页明确标为未完成且允许续写的末尾回答才提供续写；网络中断不会自动重发。
+- 在会话预览展开「导入范围」，选择分支、第一条和最后一条消息。要在工作区保留两种版本，分别导入一次即可。拖拽遵循当前预览的选择；没有预览时，优先使用本页选过的分支。导入保留可用的原始消息时间。
+- 聊天标题栏导出当前分支，预览标题栏导出选定范围。Markdown 包含可用的思考过程、来源链接和附件名，不含附件本体。分享前请检查内容。
+- 切到其他会话后，回复仍在本页后台生成。关闭窗口、刷新或退出 DSH 后不会保持本地连接，重新打开时请以网页历史为准。
 
 ## 网页聊天与预览偏好
 
@@ -20,6 +27,8 @@ Context injection into an existing local session is text-only (maximum 200,000 c
 
 - 思考模式和联网搜索初始关闭。你主动切换后，选择会保存在 `$DSH_HOME/dsh-web-bridge/composer-modes/`（默认 `~/.dsh/dsh-web-bridge/composer-modes/`），同一 DSH 数据目录下的网页聊天共用，重启换端口后仍适用。不保存消息或账号信息。旧后台没有此接口时，只在同一个浏览器来源记住选择。
 - 在「浏览与导入」页选中会话后，可用标题栏箭头收起会话列表，预览和导入按钮仍然可用；再次打开该页时默认展开。侧栏会话列表与拖拽导入不受影响。
+- 文字和待发送附件默认只在当前页面内存中保留。开启「在本浏览器保留文字草稿」后，文字会按登录凭据和会话分开，以明文保存在当前来源的本地存储；关闭时清除该来源保存的文字草稿。附件不会写入草稿存储，选取文件时就会开始上传。
+- 「自动压缩超大图片」默认关闭。开启后可将不超过 64 MiB 的 PNG、JPEG、WebP 缩至最长边不超过 4096 像素，尝试满足 20 MiB 上传限制。只处理上传副本，动画、元数据和画质可能变化。
 
 ## 附件保存在哪里
 

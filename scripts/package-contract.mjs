@@ -9,7 +9,7 @@ export function validateManifest(pkg) {
   assert.notEqual(pkg.private, true, 'private packages cannot be published or indexed');
   assert.match(pkg.version, /^\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i);
   assert.equal(pkg.license, licenseId);
-  assert.equal(pkg.engines?.dsh, '>=0.2.1-rc.2 <0.3.0');
+  assert.equal(pkg.engines?.dsh, '>=0.2.1-rc.2 <0.3.0 || >=0.4.0-rc.2 <0.5.0-0');
   assert.equal(pkg.engines?.node, '^22.19.0 || >=24.0.0');
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.equal(pkg.dsh?.client?.platform, 'web');

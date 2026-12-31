@@ -6,6 +6,7 @@ import vm from 'node:vm';
 // Exercise the exact browser branch helper, not a duplicated implementation.
 let module;
 vm.runInNewContext(await readFile(new URL('../lib/client.js', import.meta.url), 'utf8'), {
+  URL,
   window: { __ModuleLoader__: { load(definition) {
     module = definition.factory(name => name === 'react' ? { Component: class {}, createElement() {} } : {});
   } } },
@@ -27,6 +28,41 @@ const tree = [
 test('server-selected older tip takes precedence over chronological message order', () => {
   assert.deepEqual(ids(view(tree, {}, '5')), ['1', '2', '4', '5']);
   assert.deepEqual(ids(view(tree, {}, '7')), ['1', '3', '6', '7']);
+});
+
+test('preview pins the chosen branch and exports only its requested message range', () => {
+  const selected = module.conversation.chooseLeaf(normalize(tree), '5', '7').view;
+  const messages = selected.rows.map(row => row.message);
+  const preview = { sessionId: 'web', phase: 'ready', messages, from: 1, to: 2 };
+  assert.deepEqual(plain(module.conversation.rangeOf(preview, 'web')), { startId: '2', endId: '4' });
+  assert.deepEqual(plain(module.conversation.rangeOf(preview, 'other')), {});
+  const md = module.conversation.markdownOf('Test', messages.slice(1, 3));
+  assert.match(md, /old answer/);
+  assert.match(md, /old followup/);
+  assert.doesNotMatch(md, /old child|new answer|question/);
+});
+
+test('inline references leave code, ambiguous ids and unsafe links untouched', () => {
+  const sources = [
+    { url: 'https://example.org', referenceIds: [0, 8] },
+    { url: 'https://example.com', referenceIds: [8] },
+    { url: 'javascript:alert(1)', referenceIds: [3] },
+  ];
+  const rest = '\n`[citation:0]`\n~~~text\n[reference:0]\n~~~\n[reference:8] [citation:3]';
+  assert.equal(module.conversation.citeLinks('[reference:0]' + rest, sources), '[〔1〕](<https://example.org/>)' + rest);
+});
+
+test('Markdown includes readable citations and file names, not upload handles or payloads', () => {
+  const md = module.conversation.markdownOf('Title', [
+    { role: 'user', text: '[reference:3]', files: [{ name: 'notes.txt', id: 'private-handle', data: 'private-data' }] },
+    { role: 'assistant', thinking: 'First\nSecond', text: 'See [reference:3]',
+      searchResults: [{ url: 'https://example.org/path', title: 'Site', referenceIds: [3] }] },
+  ]);
+  assert.match(md, /notes\.txt/);
+  assert.match(md, /> First\n> Second/);
+  assert.ok(md.includes('See [〔1〕](<https://example.org/path>)'));
+  assert.ok(md.includes('[Site](<https://example.org/path>)'));
+  assert.doesNotMatch(md, /private-/);
 });
 
 test('answer selectors show siblings and only descendants of the selected answer', () => {

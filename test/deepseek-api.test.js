@@ -317,6 +317,32 @@ test('regenerate uses the native child_message_id endpoint and completion-like P
   assert.deepEqual(processes.filter(value => value.type === 'process-step').map(value => value.step.type), ['thinking', 'search']);
 });
 
+test('editing and resuming use separate web operations and keep stream ids and status', async () => {
+  const writes = [];
+  const api = makeApi(async (url, init) => {
+    if (url.endsWith('create_pow_challenge')) return jsonResponse(powChallengeEnvelope(JSON.parse(init.body)));
+    writes.push([new URL(url).pathname, JSON.parse(init.body)]);
+    const edit = writes.length === 1;
+    return sseResponse(framesToSse([
+      'event: ready\ndata: {"request_message_id":3,"response_message_id":4}',
+      'data: ' + JSON.stringify({ v: { response: { message_id: 4, parent_id: 3,
+        status: edit ? 'INCOMPLETE' : 'FINISHED', fragments: [{ type: 'RESPONSE', content: edit ? 'part' : 'rest' }],
+      } } }), 'event: finish\ndata: {}',
+    ]));
+  });
+  const edit = await api.editQuestion({ sessionId: 'web', messageId: 1, prompt: 'changed', thinking: true });
+  assert.equal(edit.requestMessageId, 3);
+  assert.equal(edit.messageId, 4);
+  assert.equal(edit.status, 'INCOMPLETE');
+  const resume = await api.resumeAnswer({ sessionId: 'web', messageId: 4 });
+  assert.equal(resume.messageId, 4);
+  assert.equal(resume.reply, 'rest');
+  assert.deepEqual(writes, [
+    ['/api/v0/chat/edit_message', { chat_session_id: 'web', message_id: 1, prompt: 'changed', thinking_enabled: true, search_enabled: false }],
+    ['/api/v0/chat/continue', { chat_session_id: 'web', message_id: 4, fallback_to_resume: true }],
+  ]);
+});
+
 test('regenerate validates IDs and never retries a mutating POST, including HTTP 500 and partial EOF', async () => {
   let calls = 0;
   const invalid = makeApi(async () => { calls++; throw new Error('must not run'); });

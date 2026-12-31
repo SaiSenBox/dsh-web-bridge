@@ -16,7 +16,11 @@ This is an **unofficial plugin by SaiSenBox**, not a DeepSeek product and not th
 
 - Browse conversations on the dedicated page or in the inline sidebar list, with search, create, rename and confirmed permanent deletion.
 - Web chat with streaming, interleaved thinking/search steps, sources, images and file attachments.
-- Regenerate an answer, switch between versions and continue from the selected branch.
+- Edit an earlier question or regenerate an answer and switch versions in place. Manually continue a final answer marked incomplete by the web service.
+- Work in another chat while a reply streams. See generating, unread and draft indicators. Text and attachments stay with each chat.
+- Preview sources from inline citations and export the selected branch or range as Markdown.
+- Choose a branch and message range to import, retaining original message times. Import other branches separately to keep them independent.
+- Optionally remember plain-text drafts in this browser or resize oversized images before upload. Both options are off by default.
 - Drag a conversation into a workspace or preview it before importing. Readable attachments migrate to local DSH storage, with original files also saved in the workspace.
 - Native DSH components and theme tokens, with Chinese/English following your app language.
 
@@ -48,7 +52,7 @@ Connection settings in one place, following the DSH theme.
 
 ## Install
 
-Requires a compatible DSH 0.2.x release, starting at **0.2.1-rc.2** (`>=0.2.1-rc.2 <0.3.0`). Integration was checked against the official standalone desktop 0.2.1-rc.2, not every later release in the range. External Node installations need `^22.19.0 || >=24.0.0`; Desktop supplies its own runtime.
+Supports DSH **0.2.x (from 0.2.1-rc.2)** and **0.4.x (from 0.4.0-rc.2)**. On DSH 0.4, use Web Bridge **0.4.12 or later** for the new session import API. External Node installations need `^22.19.0 || >=24.0.0`; Desktop supplies its own runtime.
 
 The npm package is `@xueray/dsh-web-bridge`. Install it into your actual profile:
 

@@ -245,6 +245,51 @@ test('HTTP imports preserve literal prompt braces and the original session title
   assert.equal(title.data.title, 'Original web title');
 });
 
+test('DSH 0.4 imports native history without a fork, then releases the writer before workspace attachment', async t => {
+  let saved, disposed = false, attached;
+  const app = await host(t, {
+    get(name) {
+      if (name === 'sessionData') return { async create(id, meta, options) {
+        saved = { id, meta, ...options };
+        return saved;
+      } };
+    },
+    agents: { async createFromData(data, options) {
+      assert.equal(data, saved);
+      assert.deepEqual(options.agentOptions, { provider: 'test-provider', model: 'test-model' });
+      return { async dispose() { disposed = true; } };
+    } },
+    workspaceRegistry: { get() {
+      return { path: app.cwd, async status() { return 'ready'; }, async attachSession(id) {
+        if (disposed) attached = id;
+      } };
+    } },
+  });
+  const response = await app.post('/deepseek-web/import-text', { transcript, title: 'Web', workspaceId: 'chosen' });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.mode, 'seed');
+  assert.equal(result.dshSessionId, saved.id);
+  assert.equal(attached, saved.id);
+  assert.deepEqual(saved.meta, { cwd: app.cwd, isSeeded: false });
+  assert.equal(saved.inheritedEventCount, undefined);
+  assert.deepEqual(saved.seed.filter(e => e.surfaceOp).map(e => e.type), ['system/message', 'user/message', 'assistant/message']);
+  assert.equal(saved.seed.at(-1).data.title, 'Web');
+});
+
+test('DSH 0.4 import failures never start a second session via the legacy fallback', async t => {
+  let creates = 0;
+  const agents = {
+    async create() { creates++; throw new Error('unexpected fallback'); },
+    async createFromData() { throw new Error('writer failed'); },
+  };
+  const missing = await host(t, { agents });
+  assert.equal((await missing.post('/deepseek-web/import-text', { transcript })).status, 503);
+  const failed = await host(t, { agents, sessionData: { async create() { return {}; } } });
+  assert.equal((await failed.post('/deepseek-web/import-text', { transcript })).status, 500);
+  assert.equal(creates, 0);
+});
+
 test('web and transcript imports persist identical source numbering and signed values', async (t) => {
   const messages = [
     { role: 'user', text: '温度是多少？' },
@@ -330,6 +375,57 @@ test('imports and Markdown follow the website-selected branch without flattening
   assert.ok(!JSON.stringify(app.creates[0].seed).includes('UNSELECTED'));
 });
 
+test('explicit branch and range use only their ancestors, preserving original times and rejecting stale selections', async t => {
+  const when = 1700012345;
+  const messages = [
+    { id: 1, role: 'user', text: 'original', insertedAt: when },
+    { id: 2, parentId: 1, role: 'assistant', text: 'old', insertedAt: when + 1 },
+    { id: 3, parentId: 1, role: 'assistant', text: 'chosen', insertedAt: when + 2 },
+    { id: 4, parentId: 3, role: 'user', text: 'not included', insertedAt: when + 4 },
+  ];
+  t.mock.method(DeepSeekWebApi.prototype, 'getHistory', async () => ({ messages, activeMessages: messages.slice(0, 2) }));
+  const app = await host(t);
+  const run = extra => app.post('/deepseek-web/import', { sessionId: 'web', ...extra });
+  assert.equal((await run({ endId: '3' })).status, 200);
+  const log = app.creates[0].seed;
+  const reply = log.find(e => e.type === 'assistant/message');
+  assert.equal(reply.data.message.content[0].text, 'chosen');
+  assert.equal(reply.time, (when + 2) * 1000);
+  assert.equal(log.find(e => e.type === 'user/message').time, when * 1000);
+  assert.equal((await (await run({ endId: '3', startId: 3 })).json()).messageCount, 1);
+  for (const range of [{ startId: 2, endId: 3 }, { startId: 4, endId: 1 }, { endId: 99 }, { endId: [3] }]) {
+    assert.equal((await run(range)).status, 409);
+  }
+  assert.equal(app.creates.length, 2);
+});
+
+test('editing and resuming verify current history before a single web write', async t => {
+  const calls = [];
+  const messages = [{ role: 'user', id: 1, text: 'old' }, { role: 'assistant', parentId: 1, id: 2, status: 'INCOMPLETE' }];
+  t.mock.method(DeepSeekWebApi.prototype, 'getHistory', async () => ({ messages }));
+  t.mock.method(DeepSeekWebApi.prototype, 'editQuestion', async options => {
+    calls.push(options.messageId);
+    messages.push({ id: 3, role: 'user', text: options.prompt }, { id: 4, role: 'assistant', parentId: 3 });
+    return { messageId: 4, reply: 'new branch' };
+  });
+  t.mock.method(DeepSeekWebApi.prototype, 'resumeAnswer', async options => {
+    calls.push(options.messageId);
+    return { messageId: 2, reply: 'remaining text' };
+  });
+  const app = await host(t);
+  const send = (path, messageId, prompt) => app.post('/deepseek-web/' + path, { sessionId: 'web', messageId, prompt });
+  const edited = await (await send('edit', '1', 'edited')).json();
+  assert.equal(edited.requestMessageId, '3');
+  assert.equal((await (await send('resume', 2)).json()).reply, 'remaining text');
+  assert.equal((await send('edit', '1', 'old')).status, 409);
+  assert.equal((await send('edit', '2', 'wrong role')).status, 409);
+  assert.equal((await send('resume', '4')).status, 409);
+  assert.equal((await send('resume', '2', 'unexpected')).status, 400);
+  messages.push({ role: 'user', id: 5, parentId: 2 });
+  assert.equal((await send('resume', 2)).status, 409);
+  assert.deepEqual(calls, [1, 2]);
+});
+
 test('simultaneous web writes return conflict and a client disconnect aborts upstream', async (t) => {
   let started;
   const inFlight = new Promise((resolve) => { started = resolve; });
@@ -346,6 +442,9 @@ test('simultaneous web writes return conflict and a client disconnect aborts ups
   await inFlight;
   const conflict = await app.post('/deepseek-web/continue', { sessionId: 'web', prompt: 'second' });
   assert.equal(conflict.status, 409);
+  const importing = await app.post('/deepseek-web/import', { sessionId: 'web' });
+  assert.equal(importing.status, 409);
+  assert.equal(app.creates.length, 0);
   controller.abort();
   await assert.rejects(first, (error) => error.name === 'AbortError');
   await aborted;
