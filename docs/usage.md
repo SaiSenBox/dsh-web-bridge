@@ -10,6 +10,14 @@ Context injection into an existing local session is text-only (maximum 200,000 c
 
 ## 网页聊天与预览偏好
 
+在 **设置 → DeepSeek 会话桥 → 网页会话 → 侧栏入口** 选择：
+
+- **左上角 · 独立页面**（默认）：点击「DeepSeek 网页」打开会话库，单击会话先预览，再选择「打开网页对话」。不支持顶部入口的旧客户端会回退到左下角。
+- **左下角 · 展开列表**：在工作区下方展开，单击会话直接聊天。切换位置不会清空列表原先的展开状态。升级前在当前浏览器中保持展开的列表，首次使用时仍在左下角。
+- **隐藏**：侧栏不显示入口，仍能从设置里的「浏览与导入会话」进入，也不影响下方列出的五个工具。
+
+独立页面和展开列表都可以把会话直接拖到侧栏工作区。入口位置由用户选择后保存在 `$DSH_HOME/dsh-web-bridge/sidebar-position`，不含账号或聊天内容。同源标签页即时同步；共用同一数据目录的其他端口或浏览器在打开、切回窗口时重新读取。旧后台没有此接口时只在当前浏览器来源保存。
+
 - 思考模式和联网搜索初始关闭。你主动切换后，选择会保存在 `$DSH_HOME/dsh-web-bridge/composer-modes/`（默认 `~/.dsh/dsh-web-bridge/composer-modes/`），同一 DSH 数据目录下的网页聊天共用，重启换端口后仍适用。不保存消息或账号信息。旧后台没有此接口时，只在同一个浏览器来源记住选择。
 - 在「浏览与导入」页选中会话后，可用标题栏箭头收起会话列表，预览和导入按钮仍然可用；再次打开该页时默认展开。侧栏会话列表与拖拽导入不受影响。
 
@@ -50,7 +58,7 @@ Remote opt-in is **not authentication**. DSH's web surface must be protected sep
 - `locale/`: public metadata. UI registers Chinese/English strings with DSH's locale service.
 - Existing `dsh-deepseek-web.*` browser storage keys and `/deepseek-web` routes deliberately remain stable for migration. These are internal compatibility identifiers, not the public npm package name.
 
-The UI uses documented `settings.section`, `sidebar.footer.action`, `conversation.input.left` and main-panel slots. It does not patch the official DOM or rewrite user profile configuration. The sidebar slot is not an extension point inside the native workspace list itself.
+The UI uses `settings.section`, `sidebar.panellist`, `sidebar.footer.action`, `conversation.input.left` and main-panel slots. It does not patch the official DOM or rewrite user profile configuration. The sidebar slot is not an extension point inside the native workspace list itself.
 
 ## 协议依据与排错
 

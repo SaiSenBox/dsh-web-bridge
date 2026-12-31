@@ -50,7 +50,7 @@ async function host(t, overrides = {}) {
 
 const transcript = [{ role: 'user', text: 'Vue template: {{foo}}' }, { role: 'assistant', text: 'Use {{bar}}.' }];
 
-test('composer mode writes preserve the untouched switch across simultaneous requests and new Host instances', async (t) => {
+async function isolatedPreferences(t) {
   const anchor = await host(t);
   const prefDir = join(anchor.cwd, 'composer-modes');
   const previous = process.env.DSH_DEEPSEEK_WEB_PREFS_DIR;
@@ -59,6 +59,50 @@ test('composer mode writes preserve the untouched switch across simultaneous req
     if (previous === undefined) delete process.env.DSH_DEEPSEEK_WEB_PREFS_DIR;
     else process.env.DSH_DEEPSEEK_WEB_PREFS_DIR = previous;
   });
+  return prefDir;
+}
+
+test('sidebar entry is shared across ports without reading credentials or changing other preferences', async t => {
+  const dir = await isolatedPreferences(t);
+  let credentialReads = 0;
+  const credentials = {
+    async resolve() { credentialReads++; },
+    async describe() { credentialReads++; }
+  };
+  const a = await host(t, { credentials });
+  const b = await host(t, { credentials });
+  const path = '/deepseek-web/sidebar-preference';
+  const read = async app => (await (await fetch(app.base + path)).json()).position;
+  assert.notEqual(a.base, b.base);
+  assert.equal(await read(a), null);
+  for (const position of ['panel', 'list', 'hidden']) {
+    assert.equal((await a.post(path, { position })).status, 200);
+    assert.equal(await read(b), position);
+  }
+  for (const position of [false, 'other', '../thinking', ['panel'], null]) {
+    assert.equal((await b.post(path, { position })).status, 400);
+  }
+  assert.equal((await b.post(path, { position: 'x'.repeat(1025) })).status, 413);
+  assert.equal((await fetch(a.base + path, { method: 'DELETE' })).status, 405);
+  assert.equal((await fetch(a.base + path, { method: 'POST', body: '{}' })).status, 415);
+  for (const method of ['GET', 'POST']) {
+    assert.equal((await fetch(a.base + path, { method, headers: { origin: 'https://example.com' } })).status, 403);
+  }
+  assert.equal(await read(await host(t, { credentials })), 'hidden');
+  assert.deepEqual(await readdir(dir), ['sidebar-position']);
+  assert.equal(credentialReads, 0);
+  await writeFile(join(dir, 'sidebar-position'), 'unexpected');
+  assert.equal(await read(b), null);
+  const writes = await Promise.all([a.post(path, { position: 'panel' }), b.post(path, { position: 'hidden' }),
+    a.post('/deepseek-web/composer-preference', { mode: 'thinking', enabled: true })]);
+  assert.deepEqual(writes.map(r => r.status), [200, 200, 200]);
+  assert.ok(['hidden', 'panel'].includes(await read(b)));
+  assert.deepEqual((await readdir(dir)).sort(), ['sidebar-position', 'thinking']);
+  assert.equal(await readFile(join(dir, 'thinking'), 'utf8'), 'true\n');
+});
+
+test('composer mode writes preserve the untouched switch across simultaneous requests and new Host instances', async (t) => {
+  const prefDir = await isolatedPreferences(t);
   const desktop = await host(t);
   const web = await host(t);
   const status = async (app) => (await fetch(app.base + '/deepseek-web/status')).json();

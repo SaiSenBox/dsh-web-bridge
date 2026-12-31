@@ -4,7 +4,9 @@
 
 Bring DeepSeek web conversations into DeepSeek Harness: keep chatting on the web account, or move a conversation and its attachments into a DSH workspace.
 
-**Import in one step: drag a web conversation from the sidebar onto your target workspace and drop it.** The history and accessible images and files come along, so you can keep chatting in the workspace without copying and pasting everything.
+**Import in one step: drag a web conversation onto your target workspace and drop it.** The history and accessible images and files come along, so you can keep chatting in the workspace without copying and pasting everything.
+
+By default, **DeepSeek Web** at the top left opens a dedicated page. Click a conversation to preview it. Prefer the inline list in the demo? Choose **Settings → DeepSeek Web Bridge → Sidebar entry → Bottom left · Inline list**. Choose **Hidden** to keep only the tools and the **Browse and import conversations** button in settings.
 
 I built it to stop copying context between two windows. Open a web conversation when you want to stay on the web account; drag it into a workspace when you want your local agent to take over.
 
@@ -12,7 +14,7 @@ This is an **unofficial plugin by SaiSenBox**, not a DeepSeek product and not th
 
 ## Features
 
-- Inline sidebar conversations with search, create, rename and confirmed permanent deletion.
+- Browse conversations on the dedicated page or in the inline sidebar list, with search, create, rename and confirmed permanent deletion.
 - Web chat with streaming, interleaved thinking/search steps, sources, images and file attachments.
 - Regenerate an answer, switch between versions and continue from the selected branch.
 - Drag a conversation into a workspace or preview it before importing. Readable attachments migrate to local DSH storage, with original files also saved in the workspace.
